@@ -4,5 +4,6 @@ def split_text(text: str, chunk_size: int, overlap: int) -> list[str]:
     Chunks consecutivos comparten ~`overlap` caracteres para no perder
     ideas que caen justo en el corte.
     """
-    # TODO(human): implementar la estrategia de chunking.
+    # TODO: rediseñar según el diagrama: recursivo por sección `#`,
+    # chunks de máximo 300 tokens, y adjuntar metadatos (fuente, página, sección).
     raise NotImplementedError("split_text todavía no está implementado")

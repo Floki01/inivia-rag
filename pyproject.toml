@@ -9,6 +9,7 @@ dependencies = [
     "openai>=3.74.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "pymupdf>=2.3",
 ]
 
 # Es una aplicación (FastAPI en app/), no una librería instalable:
