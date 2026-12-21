@@ -9,8 +9,16 @@ class Settings(BaseSettings):
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
+    # Debe coincidir con el modelo de embedding: text-embedding-3-small → 1536.
+    # Cambiar de modelo obliga a recrear la columna y re-embeber todo.
+    embedding_dimensions: int = 1536
 
-    # Indexing — parsing (PDF → Markdown por página)
+    # Base de datos (Postgres + extensión pgvector)
+    # Por defecto apunta al Postgres de docker-compose.yml (puerto 5433 en tu PC).
+    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5433/inivia_rag"
+
+    # Indexing — parsing (PDF → Markdown + highlights por página)
+    book_title: str = "Libro para la conducción en Chile – Clase B"
     openai_vision_model: str = "gpt-4o-mini"
     processed_dir: Path = Path("data/processed")
     render_dpi: int = 150

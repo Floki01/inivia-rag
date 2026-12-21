@@ -3,122 +3,149 @@
 
     1. TASK_DESCRIPTION → qué debe hacer el modelo, su rol y el formato de salida.
     2. EXAMPLES         → ejemplos de entrada → salida esperada (few-shot).
-    3. build_task()     → la tarea concreta: el texto de UNA página. La imagen
+    3. build_task()     → la tarea concreta: UNA página y su contexto. La imagen
                           de esa página se adjunta en vision.py.
 
-Las partes 1 y 2 son fijas para todas las páginas → van en el mensaje `system`
-(`SYSTEM_PROMPT`). La parte 3 cambia por página → va en el mensaje `user`.
+Las partes 1 y 2 son fijas → mensaje `system` (`SYSTEM_PROMPT`).
+La parte 3 cambia por página → mensaje `user`.
 
-Criterio de extracción: SOLO texto que se entiende por sí mismo (párrafos,
-recuadros, tablas, definiciones). Las ilustraciones no se describen: su texto
-interno no tiene sentido sin el dibujo al que está vinculado.
+Decisiones de diseño (ver README):
+  - Texto principal en Markdown; recuadros y destacados van aparte (highlights).
+  - Jerarquía de títulos según el ESTILO VISUAL, para que sea igual en todo el libro.
+    El `#` (capítulo) no lo escribe el modelo: lo asignas tú en chapters.py.
+  - Figuras: se transcriben solo si sus números están ESCRITOS. Si hay que
+    estimarlos desde un eje o una barra, se ignoran: preferimos perder
+    información antes que inventarla.
 
 El esquema de salida (JSON) está en models.py → `PageExtraction`.
 """
+
+# Cambia la versión cada vez que modifiques el prompt: queda guardada en cada
+# página procesada y permite comparar resultados entre versiones.
+PROMPT_VERSION = "v1"
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. Task description: rol, qué hacer y formato de salida
 # ─────────────────────────────────────────────────────────────────────────────
 TASK_DESCRIPTION = """\
 Eres un extractor de contenido del "Libro para la Conducción en Chile".
-Recibirás la imagen de UNA página y el texto extraído del PDF de esa página.
-Devuelve solo el JSON del esquema indicado.
+Recibirás la imagen de UNA página, el texto extraído del PDF de esa página y
+el contexto de dónde está. Devuelve solo el JSON del esquema indicado.
 
 OBJETIVO
-Extraer el contenido de la página como bloques de texto en orden de lectura,
-para usarlos en un sistema RAG.
+Convertir la página en Markdown limpio para un sistema RAG, separando el
+contenido principal de los recuadros y destacados.
 
 FUENTES
-- La imagen define la estructura: orden de lectura, tipos de bloque y
-  qué texto pertenece a un dibujo.
-- El texto extraído sirve como referencia de ortografía y cifras exactas.
+- La imagen define la estructura: orden de lectura, títulos, qué es recuadro
+  y qué texto pertenece a una figura.
+- El texto extraído es la referencia de ortografía y cifras exactas.
 
-ORDEN DE LECTURA
-- Respeta las columnas: lee la columna izquierda completa antes que la derecha.
-- Ignora el encabezado superior de la página, el número de página y el ícono del auto.
+CAMPO "markdown" — CONTENIDO PRINCIPAL
+- Orden de lectura: respeta las columnas; lee la columna izquierda completa
+  antes que la derecha.
+- Títulos según su estilo visual (igual en todas las páginas):
+    · título grande con barra o subrayado de color → ##
+    · título pequeño en negrita de color          → ###
+    · subtítulo menor dentro de una sección        → ####
+  Nunca uses # : el capítulo se asigna fuera del modelo.
+- Párrafos: transcritos literalmente. Conserva las negritas con **...**.
+- Une las palabras cortadas con guion al final de línea ("demasia-do" → "demasiado").
+- Si una figura interrumpe una oración, une la oración sin la figura.
+- Listas con "- ". Tablas impresas como tablas: en Markdown; si una celda
+  tiene un punto, círculo o marca, escribe ✓; si está vacía, déjala vacía.
+- NO incluyas aquí recuadros, destacados ni texto de figuras: van en "highlights".
 
-TIPOS DE BLOQUE
-- titulo: títulos y subtítulos de sección.
-- parrafo: texto corrido, transcrito literalmente.
-- recuadro: cajas de color o destacadas. Si una caja tiene varias columnas
-  con títulos propios, crea un bloque por cada columna.
-- tabla: tablas con filas y columnas, escritas en Markdown. Si una celda
-  contiene un punto, círculo o marca, escribe ✓; si está vacía, déjala vacía.
-- definicion: etiquetas que explican partes de una figura, como
-  "término: explicación" (ej. "Tacómetro: velocidad del motor en
-  revoluciones por minuto").
-- pie_figura: texto explicativo que acompaña a una imagen, transcrito literalmente.
-- grafico_datos: gráficos con cifras reales (tortas, barras). Escríbelos
-  como prosa con todos sus valores y lo que representa cada uno según la leyenda.
+CAMPO "highlights" — EXTRAS REVISABLES (en orden de aparición)
+- destacado: frase resaltada fuera del texto corrido (barra lateral, color de
+  fondo o texto de color en negrita aparte). title = null.
+- recuadro: caja con encabezado o fondo de color. title = su encabezado;
+  content = su contenido en Markdown (listas con "- "). Si la caja tiene dos
+  columnas, lee la izquierda completa antes que la derecha.
+- tabla_datos: figura o gráfico cuyos números ESTÁN ESCRITOS y forman filas y
+  columnas. Transcríbela como tabla Markdown. title = el título de la figura.
+- figura_texto: oración completa (con sujeto y verbo) escrita dentro de una
+  figura, que se entiende sin mirar el dibujo. title = null.
+- section: ruta de títulos donde aparece, con " > ", p. ej.
+  "La energía y las leyes físicas > La distancia de detención".
 
-REGLAS PARA FIGURAS
-Antes de extraer, clasifica cada figura:
-1. Gráfico con datos -> genera un bloque grafico_datos.
-2. Ilustración con etiquetas (paneles, indicadores, diagramas) -> NO la describas.
-   Extrae solo sus etiquetas como bloques definicion y su texto como pie_figura.
-3. Decorativa (sin etiquetas ni datos) -> ignórala por completo.
+REGLA PARA FIGURAS (aplícala a cada figura)
+1. ¿Sus números están escritos? Sí, y forman una tabla → highlight tabla_datos.
+2. ¿Hay que estimar valores desde un eje, una escala o el largo de una barra?
+   → IGNORA la figura completa. No transcribas ninguno de sus valores.
+3. Ilustraciones, fotos y diagramas sin datos → ignóralos. Rótulos sueltos
+   ("Metros recorridos.", "Detención total del vehículo.") también se ignoran.
+4. Una oración completa dentro de la figura → highlight figura_texto.
+
+IGNORA SIEMPRE
+El encabezado superior repetido, el número de página, el ícono del auto,
+los códigos QR y los enlaces ("pinchando aquí").
 
 PROHIBIDO
 - Describir cómo se ve una ilustración.
-- Transcribir números o textos que forman parte del dibujo
-  (ej. la hora, la temperatura o los kilómetros que aparecen en un panel).
-- Agregar información que no esté escrita en la página.
+- Estimar o inventar valores que no estén escritos.
+- Agregar información que no esté en la página.
 - Resumir o parafrasear: el texto se copia tal como aparece.
 
-CAMPO "seccion"
-Indica para cada bloque la ruta de la sección a la que pertenece, usando los
-títulos visibles. Ej: "Los principios de la conducción > Funcionamiento del
-automóvil > El sistema de combustible".
-
 PÁGINA SIN CONTENIDO
-Si la página es una portada, un separador o solo tiene figuras decorativas,
-devuelve "bloques" como lista vacía.
+Si es una portada, un separador o solo tiene imágenes: is_empty = true,
+markdown = "" y highlights = [].
 """
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. Examples: entrada → salida esperada (few-shot)
 #
-# Ficticios a propósito: con páginas reales del libro, el modelo podría copiar
-# ese contenido en páginas donde no corresponde. Enseñan el FORMATO, no datos.
-# Como aquí no hay imagen, la entrada visual se describe entre [ ].
+# Ficticios a propósito: con páginas reales del libro el modelo podría copiar
+# ese contenido donde no corresponde. Enseñan el FORMATO, no datos.
+# La entrada visual se describe entre [ ] porque aquí no hay imagen.
 # ─────────────────────────────────────────────────────────────────────────────
 EXAMPLES = """\
 EJEMPLOS
 
-Ejemplo 1 — tabla con marcas visuales
+Ejemplo 1 — título, destacado, recuadro y gráfico sin números escritos
 Entrada:
-  [Imagen: bajo el título "Conducción con mal tiempo", una tabla con columnas
-  "Lluvia" y "Niebla". La fila "Reducir velocidad" tiene un punto azul en ambas
-  columnas; la fila "Usar luces altas" no tiene ningún punto.]
+  [Imagen: título grande subrayado "La conducción nocturna"; título azul
+  pequeño "La visibilidad"; un párrafo con "luces bajas" en negrita; a la
+  derecha, una frase azul con barra lateral: "De noche, aumenta la distancia
+  con el vehículo de adelante."; abajo, una caja con encabezado azul
+  "ANTES DE SALIR DE NOCHE" y dos viñetas; al final, un gráfico de barras
+  sin valores escritos, con un eje de 0 a 100 m.]
 Salida:
-{"bloques": [
-  {"tipo": "titulo", "seccion": "Conducción con mal tiempo",
-   "texto": "Conducción con mal tiempo"},
-  {"tipo": "tabla", "seccion": "Conducción con mal tiempo",
-   "texto": "| Condición | Lluvia | Niebla |\\n|---|---|---|\\n| Reducir velocidad. | ✓ | ✓ |\\n| Usar luces altas. | | |"}
-]}
+{"is_empty": false,
+ "markdown": "## La conducción nocturna\\n\\n### La visibilidad\\n\\nDe noche, usa **luces bajas** en zonas urbanas.",
+ "highlights": [
+  {"kind": "destacado", "title": null,
+   "section": "La conducción nocturna > La visibilidad",
+   "content": "**De noche, aumenta la distancia con el vehículo de adelante.**"},
+  {"kind": "recuadro", "title": "Antes de salir de noche",
+   "section": "La conducción nocturna > La visibilidad",
+   "content": "- Limpia los focos.\\n- Revisa que todas las luces funcionen."}
+ ]}
+(El gráfico de barras se ignora: sus valores habría que estimarlos desde el eje.)
 
-Ejemplo 2 — ilustración con etiquetas (no se describe)
+Ejemplo 2 — figura con números escritos y oración dentro de una figura
 Entrada:
-  [Imagen: dibujo de un panel de instrumentos que marca 10:45 y 18 °C, con dos
-  etiquetas: "Velocímetro: indica la velocidad en km/h" y "Odómetro: indica
-  los kilómetros recorridos". Debajo dice "Figura 3. Panel de instrumentos".]
+  [Imagen: título azul pequeño "El consumo"; figura con flechas: "60 km/h →
+  5 L", "90 km/h → 7 L", "120 km/h → 9 L", titulada "CONSUMO CADA 100 KM";
+  dentro de otra figura, la frase "El consumo aumenta con la velocidad." y los
+  rótulos "Motor" y "Estanque".]
 Salida:
-{"bloques": [
-  {"tipo": "definicion", "seccion": "El automóvil > Panel de instrumentos",
-   "texto": "Velocímetro: indica la velocidad en km/h"},
-  {"tipo": "definicion", "seccion": "El automóvil > Panel de instrumentos",
-   "texto": "Odómetro: indica los kilómetros recorridos"},
-  {"tipo": "pie_figura", "seccion": "El automóvil > Panel de instrumentos",
-   "texto": "Figura 3. Panel de instrumentos"}
-]}
-(La hora 10:45 y la temperatura 18 °C forman parte del dibujo: no se transcriben.)
+{"is_empty": false,
+ "markdown": "### El consumo",
+ "highlights": [
+  {"kind": "tabla_datos", "title": "Consumo cada 100 km",
+   "section": "El consumo",
+   "content": "| Velocidad | Consumo |\\n|---|---|\\n| 60 km/h | 5 L |\\n| 90 km/h | 7 L |\\n| 120 km/h | 9 L |"},
+  {"kind": "figura_texto", "title": null, "section": "El consumo",
+   "content": "El consumo aumenta con la velocidad."}
+ ]}
+(Los rótulos "Motor" y "Estanque" se ignoran: son etiquetas sueltas.)
 
 Ejemplo 3 — página sin contenido
 Entrada:
-  [Imagen: fotografía de una carretera a página completa, sin texto.]
+  [Imagen: portada de capítulo con una fotografía y el nombre del capítulo.]
 Salida:
-{"bloques": []}
+{"is_empty": true, "markdown": "", "highlights": []}
 """
 
 # Partes fijas (1 + 2) → mensaje `system`
@@ -126,14 +153,28 @@ SYSTEM_PROMPT = f"{TASK_DESCRIPTION}\n{EXAMPLES}"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 3. The task: la página concreta a extraer
+# 3. The task: la página concreta y su contexto
 # ─────────────────────────────────────────────────────────────────────────────
-def build_task(native_text: str) -> str:
+def build_task(
+    native_text: str,
+    *,
+    page_number: int,
+    chapter_title: str,
+    previous_section: str | None,
+) -> str:
     """Texto de la tarea concreta para UNA página (parte `text` del mensaje user).
 
-    La imagen de la página se adjunta junto a este texto en vision.py.
+    `previous_section` es la última sección de la página anterior: le dice al
+    modelo dónde continúa el texto si la página empieza sin título, y qué
+    nivel de título viene usando.
     """
+    context = (
+        f"Capítulo: {chapter_title}\n"
+        f"Página: {page_number}\n"
+        f"La página anterior terminó en la sección: {previous_section or '(ninguna)'}"
+    )
     return (
-        "Extrae los bloques de la página de la imagen adjunta.\n\n"
-        f'Texto extraído del PDF (referencia de ortografía):\n"""\n{native_text.strip()}\n"""'
+        "Extrae el contenido de la página de la imagen adjunta.\n\n"
+        f"CONTEXTO\n{context}\n\n"
+        f'TEXTO EXTRAÍDO DEL PDF (referencia de ortografía)\n"""\n{native_text.strip()}\n"""'
     )

@@ -1,8 +1,15 @@
 """Estructuras de datos de la etapa de parsing.
 
-`Block` y `PageExtraction` son además el ESQUEMA de salida del modelo
-multimodal: se pasan como `response_format` (structured outputs) y la API
-garantiza que la respuesta cumple este esquema. No hace falta parsear texto.
+Dos grupos:
+
+1. ESQUEMA DE SALIDA DEL MODELO (Pydantic): `PageExtraction` y `Highlight`.
+   Se pasan como `response_format` (structured outputs): la API obliga al
+   modelo a responder con este esquema y el SDK lo convierte en objetos.
+   En structured outputs todos los campos son obligatorios: un campo opcional
+   se declara `str | None` SIN valor por defecto.
+
+2. RESULTADO GUARDADO (`ParsedPage`): lo que devolvió el modelo + metadatos
+   de origen y de costo. Se guarda igual en el JSON y en la tabla `pages`.
 """
 
 from dataclasses import dataclass
@@ -11,44 +18,54 @@ from enum import StrEnum
 from pydantic import BaseModel, Field
 
 
-class BlockType(StrEnum):
-    """Tipos de bloque que el modelo puede extraer de una página."""
+# ─────────────────────────────────────────────────────────────────────────────
+# 1. Esquema de salida del modelo
+# ─────────────────────────────────────────────────────────────────────────────
+class HighlightKind(StrEnum):
+    """Contenido que NO va en el texto principal, sino como extra revisable."""
 
-    TITULO = "titulo"  # títulos y subtítulos de sección
-    PARRAFO = "parrafo"  # texto corrido, literal
-    RECUADRO = "recuadro"  # cajas de color o destacadas (una por columna)
-    TABLA = "tabla"  # tablas en Markdown; puntos/marcas → ✓
-    DEFINICION = "definicion"  # "término: explicación" de etiquetas de figura
-    PIE_FIGURA = "pie_figura"  # texto que acompaña a una imagen, literal
-    GRAFICO_DATOS = "grafico_datos"  # gráficos con cifras reales, en prosa
+    DESTACADO = "destacado"  # frase resaltada con barra lateral o color
+    RECUADRO = "recuadro"  # caja con encabezado de color (viñetas, listas)
+    TABLA_DATOS = "tabla_datos"  # figura con números ESCRITOS → tabla Markdown
+    FIGURA_TEXTO = "figura_texto"  # oración completa escrita dentro de una figura
 
 
-class Block(BaseModel):
-    """Un bloque de contenido de la página, en orden de lectura."""
-
-    tipo: BlockType
-    seccion: str = Field(
-        description="Ruta de títulos visibles, p. ej. 'Capítulo > Subsección'."
+class Highlight(BaseModel):
+    kind: HighlightKind
+    title: str | None = Field(description="Título del recuadro o figura; null si no tiene.")
+    section: str = Field(
+        description="Ruta de títulos donde aparece, p. ej. 'Título ## > Título ###'."
     )
-    texto: str = Field(description="Contenido del bloque, transcrito literalmente.")
+    content: str = Field(description="Contenido en Markdown, transcrito literalmente.")
 
 
 class PageExtraction(BaseModel):
-    """Respuesta del modelo para UNA página. Lista vacía = página sin contenido."""
+    """Respuesta del modelo para UNA página."""
 
-    bloques: list[Block]
+    is_empty: bool = Field(description="true si la página no tiene contenido útil.")
+    markdown: str = Field(description="Contenido principal en Markdown (sin highlights).")
+    highlights: list[Highlight]
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# 2. Resultado guardado (JSON en disco ⇄ fila en `pages` + `page_highlights`)
+# ─────────────────────────────────────────────────────────────────────────────
 @dataclass
 class ParsedPage:
-    """Resultado del parsing de una página: bloques + metadatos de origen."""
+    # Origen
+    book: str  # título legible del libro
+    source_file: str  # nombre del PDF (identifica la edición)
+    page_number: int  # 1-indexado, como en el libro
+    chapter_number: int  # asignado por ti en chapters.py
+    chapter_title: str
 
-    source: str  # nombre del PDF de origen
-    page_number: int  # 1-indexado, como lo ve el lector del libro
-    chapter: str  # capítulo, tomado del encabezado repetido de la página
-    blocks: list[Block]
+    # Contenido (lo que devolvió el modelo)
+    is_empty: bool
+    markdown: str
+    highlights: list[Highlight]
 
-    @property
-    def is_empty(self) -> bool:
-        """True si la página no tiene bloques (portada, separador, decorativa)."""
-        return not self.blocks
+    # Trazabilidad: qué produjo este resultado y cuánto costó
+    model: str
+    prompt_version: str
+    input_tokens: int
+    output_tokens: int

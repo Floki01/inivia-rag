@@ -1,35 +1,36 @@
-"""Etapa de PARSING de la indexación: PDF → bloques de texto, una página a la vez.
+"""Etapa de PARSING de la indexación: PDF → Markdown + highlights, por página.
 
 Flujo (ver diagrama de Indexación):
 
-    pdf ──► dividir en imágenes ──► modelo multimodal ──► JSON de bloques (en disco)
+    pdf ──► imagen + texto ──► modelo multimodal ──► JSON (caché) ──► pages / page_highlights
 
-Criterio: se extrae SOLO texto que se entiende por sí mismo (párrafos,
-recuadros, tablas, definiciones). Las ilustraciones no se describen.
-
-Por qué un modelo multimodal y no solo `get_text()`:
-  - orden de lectura: respetar columnas y separar recuadros del texto corrido;
-  - distinguir texto del cuerpo de texto que es parte de un dibujo;
-  - tablas cuyos valores son dibujos (puntos en la pág. 55).
+Reglas de extracción (detalle en prompts.py):
+  - Texto principal en Markdown, con la jerarquía de títulos según el estilo
+    visual (## grande subrayado, ### azul pequeño). El capítulo (#) lo asignas
+    tú en app/indexing/chapters.py.
+  - Recuadros, destacados y datos de figuras van aparte, como "highlights".
+  - Figuras: solo se transcriben si sus números están ESCRITOS. Si hay que
+    estimarlos, se ignoran: preferimos perder información antes que inventarla.
 
 Enfoque híbrido: el modelo recibe la IMAGEN (estructura) y el TEXTO NATIVO
 de PyMuPDF (ortografía y cifras exactas) en la misma llamada.
 
-Módulos (cada uno con una sola responsabilidad):
+Módulos (una dependencia externa por módulo):
 
-    models.py    → esquema de salida del modelo (Block, PageExtraction) y ParsedPage
-    pdf.py       → todo lo que toca PyMuPDF: imagen, texto nativo, capítulo
-    prompts.py   → instrucciones para el modelo multimodal
-    vision.py    → todo lo que toca el modelo: mensajes y llamada a la API
-    storage.py   → leer/escribir un JSON por página en data/processed/
-    pipeline.py  → orquesta los anteriores para un PDF completo
-    __main__.py  → punto de entrada de línea de comandos
+    models.py      → esquema de salida del modelo (PageExtraction) y ParsedPage
+    pdf.py         → PyMuPDF: imagen y texto nativo de cada página
+    prompts.py     → instrucciones del modelo (task description, examples, task)
+    vision.py      → OpenAI: mensajes y llamada con structured outputs
+    storage.py     → caché JSON en data/processed/
+    repository.py  → SQLAlchemy: guarda en las tablas pages y page_highlights
+    pipeline.py    → orquesta los anteriores, página por página y en orden
+    __main__.py    → línea de comandos (--chapter, --pages, --force, --no-db)
 
 Uso:
-    uv run python -m app.indexing.parsing
+    uv run python -m app.indexing.parsing --chapter 2
 """
 
 from app.indexing.parsing.models import ParsedPage
-from app.indexing.parsing.pipeline import parse_pdf
+from app.indexing.parsing.pipeline import parse_pages
 
-__all__ = ["ParsedPage", "parse_pdf"]
+__all__ = ["ParsedPage", "parse_pages"]

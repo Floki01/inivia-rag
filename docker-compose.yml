@@ -1,3 +1,52 @@
+# Servicios locales de desarrollo. Por ahora solo la base de datos:
+# la app se ejecuta en tu máquina con `uv run fastapi dev app/main.py`.
+#
+# Las variables ${...} se leen automáticamente del archivo .env
+# que está en esta misma carpeta (ver .env.example).
+#
+# Comandos:
+#   docker compose up -d        levanta en segundo plano
+#   docker compose ps           estado (debe decir "healthy")
+#   docker compose logs -f db   ver logs
+#   docker compose down         apaga (los datos se conservan)
+#   docker compose down -v      apaga y BORRA los datos (base desde cero)
 
 services:
   db:
+    # Postgres 17 con la extensión pgvector ya incluida.
+    # Se fija pg17: en Postgres 18 cambió la ruta de datos del contenedor.
+    image: pgvector/pgvector:pg17
+    container_name: inivia-rag-db
+
+    # Credenciales y base que Postgres crea en el primer arranque.
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+
+    # "afuera:adentro" → tu PC (localhost:DB_PORT) : contenedor (5432).
+    # Si DB_PORT no está definido, usa 5433 para no chocar con un
+    # Postgres instalado en Windows en el 5432.
+    ports:
+      - "${DB_PORT:-5433}:5432"
+
+    volumes:
+      # Volumen con nombre: los datos sobreviven a `docker compose down`.
+      - pgdata:/var/lib/postgresql/data
+      # Scripts .sql que Postgres ejecuta SOLO en el primer arranque
+      # (con el volumen vacío). Aquí se activa la extensión vector.
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+
+    # Docker considera el servicio "healthy" cuando Postgres acepta conexiones,
+    # no solo cuando el proceso arrancó.
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    restart: unless-stopped
+
+# Declaración de los volúmenes con nombre usados arriba.
+volumes:
+  pgdata:
