@@ -15,7 +15,10 @@ from dataclasses import dataclass
 class Chapter:
     number: int
     title: str
-    first_page: int  # 1-indexado e inclusivo, como en el libro
+    # 1-indexado e inclusivo, como en el libro. Es la página con el TÍTULO del
+    # capítulo (letra de 30 pt). La portada anterior, que solo tiene el número
+    # del capítulo, queda fuera: no tiene texto para el RAG.
+    first_page: int
     last_page: int  # inclusivo
 
     @property
@@ -27,12 +30,12 @@ _CHAPTER_LIST = [
     Chapter(1, "Los siniestros de tránsito", 6, 9),
     Chapter(2, "Los principios de la conducción", 11, 31),
     Chapter(3, "Convivencia vial", 33, 35),
-    Chapter(4, "La persona en el tránsito", 36, 66),
-    Chapter(5, "Las y los usuarios vulnerables", 67, 75),
-    Chapter(6, "Normas de circulación", 76, 107),
-    Chapter(7, "Conducción en circunstancias especiales", 108, 125),
-    Chapter(8, "Conducción eficiente", 126, 134),
-    Chapter(9, "Informaciones importantes", 135, 148),
+    Chapter(4, "La persona en el tránsito", 37, 66),
+    Chapter(5, "Las y los usuarios vulnerables", 68, 75),
+    Chapter(6, "Normas de circulación", 77, 107),
+    Chapter(7, "Conducción en circunstancias especiales", 109, 125),
+    Chapter(8, "Conducción eficiente", 127, 134),
+    Chapter(9, "Informaciones importantes", 136, 148),
 ]
 
 CHAPTERS: dict[int, Chapter] = {c.number: c for c in _CHAPTER_LIST}

@@ -15,14 +15,17 @@ Enfoque "borrador + imagen" (validado en lab/modelo.ipynb):
     la estructura mirando la imagen.
 
 Decisiones de diseño:
-  - Solo se conserva el texto principal y sus recuadros de texto. Destacados
-    al margen, ilustraciones con su texto y diagramas se eliminan: así cada
+  - Solo se conserva el texto principal, sus recuadros de texto y las frases
+    destacadas a todo el ancho (p. ej. pág. 8: factores de mayor incidencia).
+    Destacados en columna lateral, ilustraciones con su texto y diagramas
+    se eliminan: así cada
     chunk habla de un solo tema y su embedding no se diluye. Costo aceptado:
     se pierde información que solo vive en diagramas o pies de ilustración.
   - Los bloques "picture text" del borrador son una PISTA, no una orden: a
     veces incluyen párrafos reales (p. ej. la pág. 20).
-  - Niveles de título por ESTILO visual ("#" capítulo, "##" sección), no por
-    posición en la página: el chunking corta por títulos en todo el libro.
+  - Niveles de título: "##" por ESTILO visual; "#" solo en la página que abre
+    capítulo, y eso lo dice el CÓDIGO (chapters.py) en build_task. El modelo
+    sin esa pista confundía "Sistema Seguro" (pág. 9) con un capítulo.
 """
 
 import hashlib
@@ -44,23 +47,32 @@ Qué corregir mirando la imagen:
 - Orden de lectura: de arriba hacia abajo y, si hay columnas, de izquierda a derecha.
 - Párrafos: sepáralos como en la imagen; el borrador a veces une dos párrafos en uno.
 - Títulos: el nivel depende del ESTILO del título en la imagen, no del borrador.
-  - "# " solo para el título de un capítulo: el que abre una página de inicio de capítulo, en letra muy grande.
+  - "# " solo para el título del capítulo, y SOLO si el pedido dice "INICIO DE CAPÍTULO".
+    Si dice "NO es inicio de capítulo", no uses "# " en ninguna parte de la página.
   - "## " para los títulos de sección: texto en color y negrita, más grande que el párrafo.
   - Una frase en negrita del mismo tamaño que el párrafo NO es un título: déjala como párrafo con su negrita.
   - Si un título no tiene párrafos propios debajo, elimínalo.
 - Negritas: conserva "**" solo donde la imagen muestra negrita.
 - Palabras cortadas con guion dentro de la página: únelas. Si la última palabra de la página termina en guion, déjala así.
+- Frases destacadas que ocupan TODO el ancho de la página (por ejemplo, una frase en color junto a una barra
+  vertical, entre párrafos o al pie del texto): consérvalas como párrafo en negrita, en su lugar.
+- Listas numeradas: escribe "1. ", "2. "... sin "- " delante. Listas con viñetas: "- ".
+- Notas al pie: elimina los números de llamada en superíndice del texto y de los títulos; conserva el texto
+  de la nota al final de la página, por ejemplo "(2) Estas cifras pertenecen...".
+- No uses HTML (nada de <sup>, <br>, etc.): solo Markdown.
 
 Qué eliminar (aunque esté en el borrador):
 - El encabezado de la página y el número de página.
-- Textos destacados al margen o en columnas laterales (frases en color junto a una barra vertical).
+- Textos destacados en una COLUMNA LATERAL, al costado del texto principal y ocupando solo parte del ancho
+  (frases en color junto a una barra vertical).
 - Ilustraciones y TODO su texto: pies de foto, etiquetas, títulos de cuadros con fotos o dibujos
   y diagramas de cajas con flechas.
 - Los bloques entre <!-- Start of picture text --> y <!-- End of picture text --> son una pista, no una orden:
   revisa en la imagen qué contienen. Si incluyen párrafos del texto principal, consérvalos en su lugar.
 
 Recuadros de texto (cajas con fondo de color o borde que contienen TEXTO, como "RECUERDA" o "IMPORTANTE"):
-- Consérvalos completos: título en negrita en su propia línea y cada viñeta como ítem "- ".
+- Consérvalos completos: título en negrita en su propia línea y cada viñeta como ítem "- "
+  (o "1. ", "2. "... si los ítems están numerados).
 - Si el recuadro tiene dos columnas, termina la izquierda antes de pasar a la derecha.
 
 Responde solo con el Markdown corregido, sin comentarios."""
@@ -77,6 +89,11 @@ PROMPT_VERSION = hashlib.sha256(TASK_DESCRIPTION.encode()).hexdigest()[:8]
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. The task
 # ─────────────────────────────────────────────────────────────────────────────
-def build_task(page_number: int, draft_markdown: str) -> str:
-    """La página concreta: su número y el borrador que el modelo debe corregir."""
-    return f"[PÁGINA {page_number}]\n<borrador>\n{draft_markdown}\n</borrador>"
+def build_task(page_number: int, draft_markdown: str, chapter_start: bool) -> str:
+    """La página concreta: su número, si abre capítulo y el borrador a corregir.
+
+    `chapter_start` lo decide el código (chapters.py), no el modelo: con solo
+    mirar la página, un título grande de sección parece título de capítulo.
+    """
+    kind = "INICIO DE CAPÍTULO" if chapter_start else "NO es inicio de capítulo"
+    return f"[PÁGINA {page_number} — {kind}]\n<borrador>\n{draft_markdown}\n</borrador>"

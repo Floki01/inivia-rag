@@ -21,7 +21,9 @@ class Transcription:
     model: str  # nombre exacto del modelo que respondió (incluye la versión)
 
 
-def build_vision_input(image_png: bytes, page_number: int, draft_markdown: str) -> list[dict]:
+def build_vision_input(
+    image_png: bytes, page_number: int, draft_markdown: str, chapter_start: bool
+) -> list[dict]:
     """Arma el input de UNA página: marca de página + borrador + imagen.
 
     Las instrucciones (TASK_DESCRIPTION) NO van aquí: se envían aparte como
@@ -37,7 +39,7 @@ def build_vision_input(image_png: bytes, page_number: int, draft_markdown: str) 
             "content": [
                 # El borrador va ANTES de la imagen: el modelo lee primero las
                 # palabras exactas y luego mira la página para la estructura.
-                {"type": "input_text", "text": build_task(page_number, draft_markdown)},
+                {"type": "input_text", "text": build_task(page_number, draft_markdown, chapter_start)},
                 {
                     "type": "input_image",
                     "image_url": f"data:image/png;base64,{image_b64}",
@@ -51,7 +53,11 @@ def build_vision_input(image_png: bytes, page_number: int, draft_markdown: str) 
 
 
 async def transcribe_page(
-    client: AsyncOpenAI, image_png: bytes, page_number: int, draft_markdown: str
+    client: AsyncOpenAI,
+    image_png: bytes,
+    page_number: int,
+    draft_markdown: str,
+    chapter_start: bool,
 ) -> Transcription:
     """Envía UNA página (imagen + borrador) al modelo y devuelve su Markdown corregido.
 
@@ -61,7 +67,7 @@ async def transcribe_page(
     response = await client.responses.parse(
         model=settings.openai_vision_model,
         instructions=TASK_DESCRIPTION,
-        input=build_vision_input(image_png, page_number, draft_markdown),
+        input=build_vision_input(image_png, page_number, draft_markdown, chapter_start),
         text_format=TranscripcionLLM,
     )
     parsed = response.output_parsed

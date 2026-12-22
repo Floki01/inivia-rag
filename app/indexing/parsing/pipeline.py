@@ -19,7 +19,7 @@ from sqlalchemy.exc import OperationalError
 from app.config import settings
 from app.core.database import engine
 from app.indexing.chapters import chapter_for_page
-from app.indexing.parsing import pdf, repository, vision
+from app.indexing.parsing import pdf, postprocess, repository, vision
 from app.indexing.parsing.models import TranscribedPage
 from app.indexing.parsing.prompts import PROMPT_VERSION
 
@@ -57,11 +57,12 @@ async def transcribe_pages(
             try:
                 image = pdf.render_page_png(doc, number, settings.render_dpi)
                 draft = pdf.page_draft_markdown(doc, number)
-                result = await vision.transcribe_page(client, image, number, draft)
+                chapter_start = number == chapter.first_page
+                result = await vision.transcribe_page(client, image, number, draft, chapter_start)
                 transcribed = TranscribedPage(
                     chapter_number=chapter.number,
                     page_number=number,
-                    markdown=result.markdown,
+                    markdown=postprocess.fix_heading_levels(result.markdown, chapter_start),
                     model=result.model,
                     prompt_version=PROMPT_VERSION,
                 )

@@ -14,6 +14,7 @@ Módulos (una dependencia externa por módulo):
     pdf.py         → PyMuPDF: renderizar una página como PNG y extraer su borrador Markdown
     prompts.py     → instrucciones del modelo + PROMPT_VERSION (hash del prompt)
     vision.py      → OpenAI (Responses API) con structured outputs
+    postprocess.py → correcciones deterministas del Markdown (niveles de título)
     repository.py  → SQL: content.chapter y content.page
     pipeline.py    → orquesta los anteriores; guarda cada página al instante
     __main__.py    → línea de comandos (--chapter, --pages, --list-chapters)
