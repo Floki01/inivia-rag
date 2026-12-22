@@ -28,6 +28,11 @@ class Settings(BaseSettings):
     docs_dir: Path = Path("data/docs")
     render_dpi: int = 170
 
+    # Observabilidad: trazas de OpenAI en Phoenix (app/core/tracing.py).
+    # Apagado por defecto; requiere `uv run phoenix serve` en otra terminal.
+    phoenix_tracing: bool = False
+    phoenix_url: str = "http://localhost:6006"
+
     # Querying (prototipo con índice JSON; se migrará a content.chunk)
     index_path: Path = Path("data/index.json")
     top_k: int = 4

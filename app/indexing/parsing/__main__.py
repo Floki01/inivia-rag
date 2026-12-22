@@ -7,6 +7,8 @@ Ejemplos:
     uv run python -m app.indexing.parsing --pages 6-75        # un rango
 
 Re-ejecutar es seguro: las páginas ya guardadas se omiten sin llamar al modelo.
+Con PHOENIX_TRACING=true en el .env, cada llamada queda en Phoenix (proyecto
+"pipeline-transcripcion") con su tiempo, tokens y costo.
 Para re-transcribir una página, bórrala de content.page (y sus chunks).
 """
 
@@ -19,6 +21,7 @@ from pathlib import Path
 from app.config import settings
 from app.core.database import init_db
 from app.core.openai_client import get_openai_client
+from app.core.tracing import setup_tracing
 from app.indexing.chapters import CHAPTERS, get_chapter
 from app.indexing.parsing.pipeline import transcribe_pages
 
@@ -57,7 +60,14 @@ def resolve_pdf(arg: Path | None) -> Path:
 async def run(args: argparse.Namespace) -> None:
     pages = list(get_chapter(args.chapter).pages) if args.chapter else args.pages
     init_db()
-    report = await transcribe_pages(resolve_pdf(args.pdf), pages, get_openai_client())
+    # Proyecto distinto al del lab ("lab-transcripcion"): así el costo del
+    # libro real no se mezcla con las pruebas.
+    tracer = setup_tracing(project_name="pipeline-transcripcion")
+    try:
+        report = await transcribe_pages(resolve_pdf(args.pdf), pages, get_openai_client())
+    finally:
+        if tracer:
+            tracer.force_flush()  # envía las últimas trazas antes de salir
 
     print(
         f"\nGuardadas {len(report.saved)} | ya estaban {len(report.skipped)} "
