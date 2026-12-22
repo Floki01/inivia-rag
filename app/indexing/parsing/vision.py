@@ -1,59 +1,63 @@
-"""Interacción con el modelo multimodal. Único módulo de parsing que llama a OpenAI."""
+"""Interacción con el modelo multimodal. Único módulo de parsing que llama a OpenAI.
 
+Usa la Responses API (`client.responses.parse`), igual que el notebook donde
+se validó el prompt. Sus partes de contenido se llaman `input_text` e
+`input_image` (en Chat Completions eran `text` e `image_url`).
+"""
+
+import base64
 from dataclasses import dataclass
 
 from openai import AsyncOpenAI
 
 from app.config import settings
-from app.indexing.parsing.models import PageExtraction
-from app.indexing.parsing.prompts import SYSTEM_PROMPT  # noqa: F401  (usado en build_vision_messages)
+from app.indexing.parsing.models import TranscripcionLLM
+from app.indexing.parsing.prompts import TASK_DESCRIPTION, build_task
 
 
 @dataclass(frozen=True)
-class VisionResult:
-    """Respuesta del modelo + datos de uso para trazabilidad y costo."""
-
-    extraction: PageExtraction
-    model: str
-    input_tokens: int
-    output_tokens: int
+class Transcription:
+    markdown: str
+    model: str  # nombre exacto del modelo que respondió (incluye la versión)
 
 
-def build_vision_messages(image_png: bytes, task_text: str) -> list[dict]:
-    """Arma los mensajes para el modelo multimodal.
+def build_vision_input(image_png: bytes, page_number: int) -> list[dict]:
+    """Arma el input de UNA página: instrucciones + marca de página + imagen.
 
-    - `system`: SYSTEM_PROMPT (task description + examples, fijo).
-    - `user`:   la tarea concreta → `task_text` (de prompts.build_task) + imagen.
+    Función pura: no llama a la API, solo arma el pedido (lo envía
+    transcribe_page). Así se puede probar sin internet ni API key.
     """
-    # TODO(human): construir la lista de mensajes para chat.completions.
-    raise NotImplementedError
+    image_b64 = base64.b64encode(image_png).decode("ascii")
+    return [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": TASK_DESCRIPTION},
+                {"type": "input_text", "text": build_task(page_number)},
+                {
+                    "type": "input_image",
+                    "image_url": f"data:image/png;base64,{image_b64}",
+                    # "high": el modelo ve la página en alta resolución y lee la
+                    # letra pequeña. Con "low" la reduce y no la leería.
+                    "detail": "high",
+                },
+            ],
+        }
+    ]
 
 
-async def extract_page(client: AsyncOpenAI, image_png: bytes, task_text: str) -> VisionResult:
-    """Envía UNA página (imagen + tarea) al modelo y devuelve su extracción.
+async def transcribe_page(client: AsyncOpenAI, image_png: bytes, page_number: int) -> Transcription:
+    """Envía UNA página al modelo y devuelve su Markdown.
 
-    Usa structured outputs: `response_format=PageExtraction` obliga al modelo a
-    responder con JSON válido según el esquema de models.py, y el SDK lo
-    convierte directamente en un objeto Pydantic (`message.parsed`).
-
-    Recibe bytes y texto, no un `pymupdf.Page`: así este módulo no depende de
-    PyMuPDF y se puede probar con cualquier imagen.
+    Structured outputs: `text_format=TranscripcionLLM` obliga al modelo a
+    responder con ese esquema y el SDK lo entrega ya validado.
     """
-    completion = await client.chat.completions.parse(
+    response = await client.responses.parse(
         model=settings.openai_vision_model,
-        messages=build_vision_messages(image_png, task_text),
-        response_format=PageExtraction,
-        temperature=0,  # extracción literal: sin creatividad
+        input=build_vision_input(image_png, page_number),
+        text_format=TranscripcionLLM,
     )
-    message = completion.choices[0].message
-    if message.parsed is None:
-        # El modelo puede negarse a responder (refusal) en vez de seguir el esquema.
-        raise RuntimeError(f"El modelo no devolvió una extracción: {message.refusal!r}")
-
-    usage = completion.usage
-    return VisionResult(
-        extraction=message.parsed,
-        model=completion.model,
-        input_tokens=usage.prompt_tokens if usage else 0,
-        output_tokens=usage.completion_tokens if usage else 0,
-    )
+    parsed = response.output_parsed
+    if parsed is None:  # p. ej. el modelo se negó o la salida vino vacía/truncada
+        raise ValueError("el modelo no devolvió una página parseable")
+    return Transcription(markdown=parsed.contenido, model=response.model)

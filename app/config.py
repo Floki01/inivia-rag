@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,23 +14,22 @@ class Settings(BaseSettings):
     # Cambiar de modelo obliga a recrear la columna y re-embeber todo.
     embedding_dimensions: int = 1536
 
-    # Base de datos (Postgres + extensión pgvector)
-    # Por defecto apunta al Postgres de docker-compose.yml (puerto 5433 en tu PC).
+    # Base de datos (Postgres + pgvector). Las tablas viven en el esquema
+    # `content` (app/core/schema.py). Por defecto apunta al Postgres de
+    # docker-compose.yml (puerto 5433 en tu PC).
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5433/inivia_rag"
 
-    # Indexing — parsing (PDF → Markdown + highlights por página)
-    book_title: str = "Libro para la conducción en Chile – Clase B"
-    openai_vision_model: str = "gpt-4o-mini"
-    processed_dir: Path = Path("data/processed")
-    render_dpi: int = 150
-
-    # Indexing — chunking / almacenamiento
+    # Indexing — transcripción (PDF → Markdown por página)
+    # Acepta OPENAI_VISION_MODEL o MODELO_VISION (el nombre que usaba el notebook).
+    openai_vision_model: str = Field(
+        default="gpt-4o-mini",
+        validation_alias=AliasChoices("OPENAI_VISION_MODEL", "MODELO_VISION"),
+    )
     docs_dir: Path = Path("data/docs")
-    index_path: Path = Path("data/index.json")
-    chunk_size: int = 800
-    chunk_overlap: int = 100
+    render_dpi: int = 170
 
-    # Querying
+    # Querying (prototipo con índice JSON; se migrará a content.chunk)
+    index_path: Path = Path("data/index.json")
     top_k: int = 4
 
 

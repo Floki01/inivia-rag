@@ -1,54 +1,40 @@
-"""Guarda el resultado del parsing en Postgres (tablas `pages` y `page_highlights`).
+"""Lectura y escritura de `content.chapter` y `content.page`.
 
-Único módulo de parsing que usa SQLAlchemy. Convierte `ParsedPage` (dominio)
-en `PageRecord` + `HighlightRecord` (almacenamiento).
+Único módulo de parsing que habla con la base de datos. Recibe una conexión
+abierta: quien llama decide el alcance de la transacción.
 """
 
-from sqlalchemy import delete
-from sqlalchemy.orm import Session
+from sqlalchemy import Connection, select
+from sqlalchemy.dialects.postgresql import insert
 
-from app.core.db_models import HighlightRecord, PageRecord
-from app.indexing.parsing.models import ParsedPage
-
-
-def to_record(parsed: ParsedPage) -> PageRecord:
-    return PageRecord(
-        book=parsed.book,
-        source_file=parsed.source_file,
-        page_number=parsed.page_number,
-        chapter_number=parsed.chapter_number,
-        chapter_title=parsed.chapter_title,
-        content=parsed.markdown,
-        is_empty=parsed.is_empty,
-        model=parsed.model,
-        prompt_version=parsed.prompt_version,
-        input_tokens=parsed.input_tokens,
-        output_tokens=parsed.output_tokens,
-        highlights=[
-            HighlightRecord(
-                position=i,
-                kind=h.kind.value,
-                title=h.title,
-                section=h.section,
-                content=h.content,
-            )
-            for i, h in enumerate(parsed.highlights)
-        ],
-    )
+from app.core.schema import chapter, page
+from app.indexing.chapters import CHAPTERS
+from app.indexing.parsing.models import TranscribedPage
 
 
-def save_pages(session: Session, pages: list[ParsedPage]) -> int:
-    """Reemplaza las páginas dadas en la base (borra la versión anterior e inserta).
+def sync_chapters(conn: Connection) -> dict[int, int]:
+    """Carga los capítulos de chapters.py en `content.chapter` (si faltan).
 
-    Reemplazar en vez de actualizar campo a campo es más simple y deja la
-    base idéntica al JSON. Los highlights se borran en cascada.
+    Devuelve {número de capítulo: id en la tabla}, que `page.chapter_id` necesita.
+    `ON CONFLICT DO NOTHING`: re-ejecutar no duplica ni falla.
     """
-    for parsed in pages:
-        session.execute(
-            delete(PageRecord).where(
-                PageRecord.source_file == parsed.source_file,
-                PageRecord.page_number == parsed.page_number,
-            )
+    rows = [{"number": c.number, "title": c.title} for c in CHAPTERS.values()]
+    conn.execute(insert(chapter).values(rows).on_conflict_do_nothing(index_elements=["number"]))
+    return dict(conn.execute(select(chapter.c.number, chapter.c.id)).all())
+
+
+def saved_page_numbers(conn: Connection) -> set[int]:
+    """Páginas que ya están transcritas: no se vuelven a enviar al modelo."""
+    return set(conn.scalars(select(page.c.page_number)))
+
+
+def save_page(conn: Connection, chapter_id: int, transcribed: TranscribedPage) -> None:
+    conn.execute(
+        page.insert().values(
+            chapter_id=chapter_id,
+            page_number=transcribed.page_number,
+            markdown=transcribed.markdown,
+            model=transcribed.model,
+            prompt_version=transcribed.prompt_version,
         )
-        session.add(to_record(parsed))
-    return len(pages)
+    )

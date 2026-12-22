@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "fastapi[standard]>=0.168.3",
+    "langchain-text-splitters>=1.2.0",
     "openai>=3.74.1",
     "pgvector>=0.5.1",
     "psycopg[binary]>=3.3.10",
@@ -19,3 +20,10 @@ dependencies = [
 # uv solo gestiona dependencias y el entorno virtual, sin construir paquete.
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "arize-phoenix>=23.2.0",
+    "ipykernel>=7.4.0",
+    "openinference-instrumentation-openai>=0.1.81",
+]

@@ -1,31 +1,32 @@
-"""Conexión a Postgres: engine, sesiones y creación de tablas.
+"""Conexión a Postgres y creación del esquema `content`.
 
-Síncrono a propósito: lo usan comandos de línea (parsing, chunking), donde
-`async` no aporta. Si el querying de FastAPI lo necesita, se agrega un
-engine async aparte.
+Las tablas se definen con SQLAlchemy Core en app/core/schema.py. Aquí solo
+está el engine (la "fábrica" de conexiones) y la inicialización.
+
+Uso típico (una transacción: commit al salir, rollback si hay error):
+
+    with engine.begin() as conn:
+        conn.execute(...)
 """
 
 from sqlalchemy import create_engine, text
-from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
-from app.core.db_models import Base
+from app.core.schema import metadata
 
 # `pool_pre_ping`: verifica la conexión antes de usarla (útil si Postgres se
-# reinició o, en la nube, si la base serverless se "durmió").
+# reinició o, en la nube, si una base serverless se "durmió").
 engine = create_engine(settings.database_url, pool_pre_ping=True)
-
-# `expire_on_commit=False`: los objetos siguen legibles después del commit.
-SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
 def init_db() -> None:
-    """Crea la extensión y las tablas que falten. No modifica tablas existentes.
+    """Crea la extensión, el esquema y las tablas que falten.
 
-    VERSIÓN PRELIMINAR: para cambiar columnas de una tabla ya creada hará
-    falta Alembic (migraciones). Mientras tanto: `docker compose down -v`
-    y recargar desde los JSON de data/processed/.
+    Es seguro ejecutarlo sobre una base existente: `create_all` solo crea lo
+    que no existe y NUNCA modifica tablas ya creadas. Para cambiar columnas
+    de una tabla existente hará falta una migración (Alembic).
     """
     with engine.begin() as conn:
         conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-    Base.metadata.create_all(engine)
+        conn.execute(text("CREATE SCHEMA IF NOT EXISTS content"))
+        metadata.create_all(conn)

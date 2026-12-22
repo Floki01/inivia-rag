@@ -1,71 +1,36 @@
-"""Estructuras de datos de la etapa de parsing.
+"""Estructuras de datos de la transcripción.
 
-Dos grupos:
-
-1. ESQUEMA DE SALIDA DEL MODELO (Pydantic): `PageExtraction` y `Highlight`.
-   Se pasan como `response_format` (structured outputs): la API obliga al
-   modelo a responder con este esquema y el SDK lo convierte en objetos.
-   En structured outputs todos los campos son obligatorios: un campo opcional
-   se declara `str | None` SIN valor por defecto.
-
-2. RESULTADO GUARDADO (`ParsedPage`): lo que devolvió el modelo + metadatos
-   de origen y de costo. Se guarda igual en el JSON y en la tabla `pages`.
+`TranscripcionLLM` es el ESQUEMA DE SALIDA del modelo (structured outputs):
+lo único que le pedimos es el contenido. El capítulo y el número de página
+los asignamos nosotros en código: son datos que ya conocemos y no queremos
+que el modelo los adivine.
 """
 
 from dataclasses import dataclass
-from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# 1. Esquema de salida del modelo
-# ─────────────────────────────────────────────────────────────────────────────
-class HighlightKind(StrEnum):
-    """Contenido que NO va en el texto principal, sino como extra revisable."""
+class TranscripcionLLM(BaseModel):
+    """Lo único que le pedimos al modelo: la página en Markdown.
 
-    DESTACADO = "destacado"  # frase resaltada con barra lateral o color
-    RECUADRO = "recuadro"  # caja con encabezado de color (viñetas, listas)
-    TABLA_DATOS = "tabla_datos"  # figura con números ESCRITOS → tabla Markdown
-    FIGURA_TEXTO = "figura_texto"  # oración completa escrita dentro de una figura
+    Un solo `str` (no una lista de bloques): el modelo no decide cómo partir la
+    página; eso lo hace el chunking, cortando por los títulos `#` y `##`.
+    """
 
-
-class Highlight(BaseModel):
-    kind: HighlightKind
-    title: str | None = Field(description="Título del recuadro o figura; null si no tiene.")
-    section: str = Field(
-        description="Ruta de títulos donde aparece, p. ej. 'Título ## > Título ###'."
+    contenido: str = Field(
+        min_length=1,
+        description="La página completa en Markdown, corregida y limpia, en orden de lectura.",
     )
-    content: str = Field(description="Contenido en Markdown, transcrito literalmente.")
 
 
-class PageExtraction(BaseModel):
-    """Respuesta del modelo para UNA página."""
+@dataclass(frozen=True)
+class TranscribedPage:
+    """Una página lista para guardar en `content.page`."""
 
-    is_empty: bool = Field(description="true si la página no tiene contenido útil.")
-    markdown: str = Field(description="Contenido principal en Markdown (sin highlights).")
-    highlights: list[Highlight]
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# 2. Resultado guardado (JSON en disco ⇄ fila en `pages` + `page_highlights`)
-# ─────────────────────────────────────────────────────────────────────────────
-@dataclass
-class ParsedPage:
-    # Origen
-    book: str  # título legible del libro
-    source_file: str  # nombre del PDF (identifica la edición)
+    chapter_number: int  # asignado en chapters.py
     page_number: int  # 1-indexado, como en el libro
-    chapter_number: int  # asignado por ti en chapters.py
-    chapter_title: str
-
-    # Contenido (lo que devolvió el modelo)
-    is_empty: bool
-    markdown: str
-    highlights: list[Highlight]
-
-    # Trazabilidad: qué produjo este resultado y cuánto costó
+    markdown: str  # TranscripcionLLM.contenido, tal cual
+    # Linaje: con qué se generó (la transcripción no es determinista).
     model: str
     prompt_version: str
-    input_tokens: int
-    output_tokens: int
