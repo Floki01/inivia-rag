@@ -1,19 +1,28 @@
 """Prompt de transcripción, organizado en las 3 partes de un prompt
 (Chip Huyen, *AI Engineering*, cap. 5, "Introduction to Prompting"):
 
-    1. TASK_DESCRIPTION → qué hacer, reglas y formato (con etiquetas en línea).
-    2. EXAMPLES         → sin ejemplos: el prompt funcionó bien sin few-shot
-                          en las primeras 67 páginas (ver notebook).
-    3. build_task()     → la tarea concreta: qué página es. La imagen de la
-                          página se adjunta en vision.py.
+    1. TASK_DESCRIPTION → qué hacer, reglas y formato.
+    2. EXAMPLES         → sin ejemplos: el prompt funcionó sin few-shot en las
+                          páginas difíciles del lab (12, 18, 20 y 37).
+    3. build_task()     → la tarea concreta: qué página es y su borrador. La
+                          imagen de la página se adjunta en vision.py.
+
+Enfoque "borrador + imagen" (validado en lab/modelo.ipynb):
+  - pymupdf4llm extrae de la capa de texto del PDF un BORRADOR en Markdown con
+    las palabras exactas, pero con la estructura mal: títulos falsos, párrafos
+    unidos, diagramas revueltos y texto de ilustraciones mezclado.
+  - El modelo actúa como EDITOR: confía en las palabras del borrador y corrige
+    la estructura mirando la imagen.
 
 Decisiones de diseño:
-  - Recuadros, destacados, tablas y gráficos van EN LÍNEA con etiquetas
-    ([RECUADRO], [DESTACADO]...), no aparte: así quedan junto a su sección y el
-    chunking puede usar las etiquetas para no cortarlos por la mitad.
-  - Gráficos: solo si sus valores están ESCRITOS. Si hay que estimarlos por el
-    largo de una barra, se omiten: preferimos perder información antes que
-    inventarla.
+  - Solo se conserva el texto principal y sus recuadros de texto. Destacados
+    al margen, ilustraciones con su texto y diagramas se eliminan: así cada
+    chunk habla de un solo tema y su embedding no se diluye. Costo aceptado:
+    se pierde información que solo vive en diagramas o pies de ilustración.
+  - Los bloques "picture text" del borrador son una PISTA, no una orden: a
+    veces incluyen párrafos reales (p. ej. la pág. 20).
+  - Niveles de título por ESTILO visual ("#" capítulo, "##" sección), no por
+    posición en la página: el chunking corta por títulos en todo el libro.
 """
 
 import hashlib
@@ -21,25 +30,40 @@ import hashlib
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. Task description
 # ─────────────────────────────────────────────────────────────────────────────
-TASK_DESCRIPTION = """Transcribe fielmente la página del libro del conductor a markdown.
-- No resumas, no corrijas ni agregues información.
-- Respeta el orden de lectura humano: primero el texto principal, uniendo cada concepto con su descripción.
-- Usa '#' para capítulos, '###' para secciones y '#####' para subsecciones.
-- Omite números de página y encabezados o pies repetidos.
-- Si algo es ilegible, escribe [ilegible]; no lo inventes.
+TASK_DESCRIPTION = """Eres un editor de páginas de libros. Recibirás dos cosas de UNA misma página:
+1. Un BORRADOR en Markdown, extraído automáticamente del PDF, entre <borrador> y </borrador>.
+2. La IMAGEN de la página.
 
-Etiqueta los elementos que no son texto principal, cada uno en su propio bloque:
-- Recuadros con título: "[RECUADRO] <título>" en la primera línea y debajo su contenido.
-- Textos destacados al margen o en franjas de color: "[DESTACADO] <texto>".
-- Gráficos e infografías: transcríbelos SOLO si sus valores están escritos como texto o números
-  en la imagen. Formato: "[GRÁFICO] <título>" y debajo una línea por dato, "- <etiqueta>: <valor>",
-  por ejemplo "- 110 km/h: 33 m". Si para leer un valor hay que estimarlo por el largo de una barra,
-  el tamaño o el color, omite el gráfico completo: nunca estimes valores.
-- Diagramas con flechas o cajas conectadas: "[DIAGRAMA] <título o tema>" y debajo una lista anidada
-  que siga las flechas desde el origen hasta el final; cada nivel completa la idea del nivel anterior.
-- Tablas: "[TABLA] <título>" y debajo la tabla en markdown.
-- Omite fotos, ilustraciones e imágenes cuya información solo se entiende viéndolas.
-- Notas al pie: "[NOTA] <texto>", al final de la página."""
+Tu tarea: corregir el borrador mirando la imagen y devolver el Markdown limpio de la página.
+
+Qué confiar del borrador:
+- Las PALABRAS son exactas: no las cambies, no corrijas ortografía, no resumas ni agregues información.
+  Solo corrige una palabra si en la imagen se ve claramente distinta.
+
+Qué corregir mirando la imagen:
+- Orden de lectura: de arriba hacia abajo y, si hay columnas, de izquierda a derecha.
+- Párrafos: sepáralos como en la imagen; el borrador a veces une dos párrafos en uno.
+- Títulos: el nivel depende del ESTILO del título en la imagen, no del borrador.
+  - "# " solo para el título de un capítulo: el que abre una página de inicio de capítulo, en letra muy grande.
+  - "## " para los títulos de sección: texto en color y negrita, más grande que el párrafo.
+  - Una frase en negrita del mismo tamaño que el párrafo NO es un título: déjala como párrafo con su negrita.
+  - Si un título no tiene párrafos propios debajo, elimínalo.
+- Negritas: conserva "**" solo donde la imagen muestra negrita.
+- Palabras cortadas con guion dentro de la página: únelas. Si la última palabra de la página termina en guion, déjala así.
+
+Qué eliminar (aunque esté en el borrador):
+- El encabezado de la página y el número de página.
+- Textos destacados al margen o en columnas laterales (frases en color junto a una barra vertical).
+- Ilustraciones y TODO su texto: pies de foto, etiquetas, títulos de cuadros con fotos o dibujos
+  y diagramas de cajas con flechas.
+- Los bloques entre <!-- Start of picture text --> y <!-- End of picture text --> son una pista, no una orden:
+  revisa en la imagen qué contienen. Si incluyen párrafos del texto principal, consérvalos en su lugar.
+
+Recuadros de texto (cajas con fondo de color o borde que contienen TEXTO, como "RECUERDA" o "IMPORTANTE"):
+- Consérvalos completos: título en negrita en su propia línea y cada viñeta como ítem "- ".
+- Si el recuadro tiene dos columnas, termina la izquierda antes de pasar a la derecha.
+
+Responde solo con el Markdown corregido, sin comentarios."""
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 2. Examples — ninguno por ahora (ver docstring).
@@ -53,6 +77,6 @@ PROMPT_VERSION = hashlib.sha256(TASK_DESCRIPTION.encode()).hexdigest()[:8]
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. The task
 # ─────────────────────────────────────────────────────────────────────────────
-def build_task(page_number: int) -> str:
-    """Marca de la página concreta que se envía junto a su imagen."""
-    return f"[PÁGINA {page_number}]"
+def build_task(page_number: int, draft_markdown: str) -> str:
+    """La página concreta: su número y el borrador que el modelo debe corregir."""
+    return f"[PÁGINA {page_number}]\n<borrador>\n{draft_markdown}\n</borrador>"

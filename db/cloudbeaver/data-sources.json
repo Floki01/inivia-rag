@@ -1,0 +1,21 @@
+{
+	"folders": {},
+	"connections": {
+		"inivia-rag-db": {
+			"provider": "postgresql",
+			"driver": "postgres-jdbc",
+			"name": "inivia_rag (Postgres)",
+			"save-password": false,
+			"configuration": {
+				"host": "db",
+				"port": "5432",
+				"database": "inivia_rag",
+				"user": "postgres",
+				"url": "jdbc:postgresql://db:5432/inivia_rag",
+				"configurationType": "MANUAL",
+				"type": "dev",
+				"auth-model": "native"
+			}
+		}
+	}
+}

@@ -1,5 +1,6 @@
-# Servicios locales de desarrollo. Por ahora solo la base de datos:
-# la app se ejecuta en tu máquina con `uv run fastapi dev app/main.py`.
+# Servicios locales de desarrollo: la base de datos y CloudBeaver (DBeaver
+# en el navegador) para explorarla. La app se ejecuta en tu máquina con
+# `uv run fastapi dev app/main.py`.
 #
 # Las variables ${...} se leen automáticamente del archivo .env
 # que está en esta misma carpeta (ver .env.example).
@@ -47,6 +48,35 @@ services:
 
     restart: unless-stopped
 
+  dbeaver:
+    # CloudBeaver: la versión web de DBeaver. Ábrelo en http://localhost:8978
+    image: dbeaver/cloudbeaver:latest
+    container_name: inivia-rag-dbeaver
+
+    # Arranca después de que Postgres esté "healthy".
+    depends_on:
+      db:
+        condition: service_healthy
+
+    # Primer arranque sin asistente: crea el administrador con estas credenciales.
+    environment:
+      CB_SERVER_NAME: inivia-rag
+      CB_ADMIN_NAME: ${DBEAVER_ADMIN:-cbadmin}
+      CB_ADMIN_PASSWORD: ${DBEAVER_PASSWORD}
+
+    ports:
+      - "${DBEAVER_PORT:-8978}:8978"
+
+    volumes:
+      # Workspace de CloudBeaver (usuarios, conexiones, scripts guardados).
+      - dbeaver_data:/opt/cloudbeaver/workspace
+      # Conexión a la base ya configurada. Dentro de la red de Docker el host
+      # es "db" (el nombre del servicio) y el puerto es 5432, no 5433.
+      - ./db/cloudbeaver/data-sources.json:/opt/cloudbeaver/workspace/GlobalConfiguration/.dbeaver/data-sources.json
+
+    restart: unless-stopped
+
 # Declaración de los volúmenes con nombre usados arriba.
 volumes:
   pgdata:
+  dbeaver_data:

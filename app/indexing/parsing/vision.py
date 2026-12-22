@@ -21,8 +21,11 @@ class Transcription:
     model: str  # nombre exacto del modelo que respondió (incluye la versión)
 
 
-def build_vision_input(image_png: bytes, page_number: int) -> list[dict]:
-    """Arma el input de UNA página: instrucciones + marca de página + imagen.
+def build_vision_input(image_png: bytes, page_number: int, draft_markdown: str) -> list[dict]:
+    """Arma el input de UNA página: marca de página + borrador + imagen.
+
+    Las instrucciones (TASK_DESCRIPTION) NO van aquí: se envían aparte como
+    `instructions` en transcribe_page, igual que en el lab donde se validaron.
 
     Función pura: no llama a la API, solo arma el pedido (lo envía
     transcribe_page). Así se puede probar sin internet ni API key.
@@ -32,8 +35,9 @@ def build_vision_input(image_png: bytes, page_number: int) -> list[dict]:
         {
             "role": "user",
             "content": [
-                {"type": "input_text", "text": TASK_DESCRIPTION},
-                {"type": "input_text", "text": build_task(page_number)},
+                # El borrador va ANTES de la imagen: el modelo lee primero las
+                # palabras exactas y luego mira la página para la estructura.
+                {"type": "input_text", "text": build_task(page_number, draft_markdown)},
                 {
                     "type": "input_image",
                     "image_url": f"data:image/png;base64,{image_b64}",
@@ -46,15 +50,18 @@ def build_vision_input(image_png: bytes, page_number: int) -> list[dict]:
     ]
 
 
-async def transcribe_page(client: AsyncOpenAI, image_png: bytes, page_number: int) -> Transcription:
-    """Envía UNA página al modelo y devuelve su Markdown.
+async def transcribe_page(
+    client: AsyncOpenAI, image_png: bytes, page_number: int, draft_markdown: str
+) -> Transcription:
+    """Envía UNA página (imagen + borrador) al modelo y devuelve su Markdown corregido.
 
     Structured outputs: `text_format=TranscripcionLLM` obliga al modelo a
     responder con ese esquema y el SDK lo entrega ya validado.
     """
     response = await client.responses.parse(
         model=settings.openai_vision_model,
-        input=build_vision_input(image_png, page_number),
+        instructions=TASK_DESCRIPTION,
+        input=build_vision_input(image_png, page_number, draft_markdown),
         text_format=TranscripcionLLM,
     )
     parsed = response.output_parsed

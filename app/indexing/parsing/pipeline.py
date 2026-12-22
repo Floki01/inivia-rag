@@ -56,7 +56,8 @@ async def transcribe_pages(
 
             try:
                 image = pdf.render_page_png(doc, number, settings.render_dpi)
-                result = await vision.transcribe_page(client, image, number)
+                draft = pdf.page_draft_markdown(doc, number)
+                result = await vision.transcribe_page(client, image, number, draft)
                 transcribed = TranscribedPage(
                     chapter_number=chapter.number,
                     page_number=number,

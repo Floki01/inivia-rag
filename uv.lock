@@ -1340,6 +1340,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pymupdf" },
+    { name = "pymupdf4llm" },
     { name = "sqlalchemy" },
 ]
 
@@ -1360,6 +1361,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.4" },
     { name = "pydantic-settings", specifier = ">=2.16.4" },
     { name = "pymupdf", specifier = ">=2.3" },
+    { name = "pymupdf4llm", specifier = ">=2.3" },
     { name = "sqlalchemy", specifier = ">=2.1.10" },
 ]
 
