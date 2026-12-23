@@ -53,6 +53,10 @@ chunk = sa.Table(
     # Ruta de títulos donde cae el chunk, p. ej. "Capítulo 1: ... > Estadísticas ..."
     sa.Column("heading", sa.Text),
     sa.Column("content", sa.Text, nullable=False),
+    # Embedding de "heading + content" (app/indexing/chunking/embeddings.py), para la búsqueda.
+    # Si se cambia de modelo de embedding, la dimensión debe coincidir (config.embedding_dimensions).
+    sa.Column("embedding", Vector(1536)),
+    sa.Column("embedding_model", sa.Text),
     sa.CheckConstraint("page_end >= page_start", name="ck_chunk_page_range"),
 )
 

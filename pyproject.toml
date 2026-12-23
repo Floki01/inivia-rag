@@ -27,4 +27,5 @@ dev = [
     "arize-phoenix>=23.2.0",
     "ipykernel>=7.4.0",
     "openinference-instrumentation-openai>=0.1.81",
+    "pytest>=9.2.0",
 ]
