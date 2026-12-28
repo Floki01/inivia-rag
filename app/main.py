@@ -1,22 +1,13 @@
-from functools import lru_cache
-
 from fastapi import Depends, FastAPI
 from openai import AsyncOpenAI
 
-from app.config import settings
+from app.core.database import engine
 from app.core.openai_client import get_openai_client
-from app.core.vector_store import VectorStore
 from app.querying.pipeline import answer_question
+from app.querying.prompt import format_pages
 from app.schemas import ChatRequest, ChatResponse
 
 app = FastAPI(title="inivia-rag")
-
-
-@lru_cache
-def get_vector_store() -> VectorStore:
-    store = VectorStore(settings.index_path)
-    store.load()
-    return store
 
 
 @app.get("/health")
@@ -25,10 +16,8 @@ async def health() -> dict[str, str]:
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(
-    req: ChatRequest,
-    client: AsyncOpenAI = Depends(get_openai_client),
-    store: VectorStore = Depends(get_vector_store),
-) -> ChatResponse:
-    result = await answer_question(req.question, store, client)
-    return ChatResponse(answer=result.text, sources=result.sources)
+async def chat(req: ChatRequest, client: AsyncOpenAI = Depends(get_openai_client)) -> ChatResponse:
+    with engine.connect() as conn:
+        result = await answer_question(client, conn, req.question)
+    cited = [h for h in result.hits if any(h.covers(p) for p in result.cited_pages)]
+    return ChatResponse(answer=result.text, sources=[f"{format_pages(h)} · {h.heading}" for h in cited])

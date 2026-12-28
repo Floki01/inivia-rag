@@ -33,9 +33,9 @@ class Settings(BaseSettings):
     phoenix_tracing: bool = False
     phoenix_url: str = "http://localhost:6006"
 
-    # Querying (prototipo con índice JSON; se migrará a content.chunk)
-    index_path: Path = Path("data/index.json")
-    top_k: int = 4
+    # Querying: chunks de contexto por pregunta. 3 porque el eval de retrieval
+    # dio hit@3 = 1.0 (app/evals/retrieval.py).
+    top_k: int = 3
 
 
 settings = Settings()

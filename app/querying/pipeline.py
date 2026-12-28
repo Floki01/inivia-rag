@@ -1,28 +1,41 @@
+"""RAG: pregunta → top-k chunks (pgvector) → LLM → respuesta con páginas citadas."""
+
 from dataclasses import dataclass
 
 from openai import AsyncOpenAI
+from pydantic import BaseModel, Field
+from sqlalchemy import Connection
 
 from app.config import settings
-from app.core.vector_store import VectorStore
-from app.querying.prompt import build_messages
-from app.querying.retriever import retrieve
+from app.querying.prompt import SYSTEM_PROMPT, build_input
+from app.querying.vector_search import Hit, search
 
 
-@dataclass
+class RespuestaLLM(BaseModel):
+    """Lo que el modelo debe devolver (salida estructurada)."""
+
+    respuesta: str = Field(description="Respuesta en español, basada solo en el contexto.")
+    paginas: list[int] = Field(description="Páginas de las fuentes usadas para responder; vacía si no se pudo.")
+
+
+@dataclass(frozen=True)
 class Answer:
+    question: str
     text: str
-    sources: list[str]
+    cited_pages: list[int]
+    hits: list[Hit]  # el contexto que vio el modelo, para depurar y evaluar
+    model: str
 
 
 async def answer_question(
-    question: str, store: VectorStore, client: AsyncOpenAI
+    client: AsyncOpenAI, conn: Connection, question: str, k: int = settings.top_k
 ) -> Answer:
-    """retrieve → prompt → LLM."""
-    chunks = await retrieve(question, store, settings.top_k)
-    messages = build_messages(question, chunks)
-
-    completion = await client.chat.completions.create(
-        model=settings.openai_model, messages=messages
+    hits = await search(client, conn, question, k)
+    response = await client.responses.parse(
+        model=settings.openai_model,
+        instructions=SYSTEM_PROMPT,
+        input=build_input(question, hits),
+        text_format=RespuestaLLM,
     )
-    sources = list(dict.fromkeys(c.chunk.source for c in chunks))
-    return Answer(text=completion.choices[0].message.content or "", sources=sources)
+    parsed = response.output_parsed
+    return Answer(question, parsed.respuesta, sorted(set(parsed.paginas)), hits, response.model)
