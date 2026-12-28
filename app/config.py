@@ -37,5 +37,10 @@ class Settings(BaseSettings):
     # dio hit@3 = 1.0 (app/evals/retrieval.py).
     top_k: int = 3
 
+    # Generación: similitud coseno a partir de la cual una pregunta nueva se
+    # considera repetida de una guardada (app/generation/dedup.py). Punto de
+    # partida: calibrarlo mirando pares reales entre 0,85 y 0,95.
+    dedup_threshold: float = 0.9
+
 
 settings = Settings()
