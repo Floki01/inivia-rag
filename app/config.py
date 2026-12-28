@@ -38,9 +38,13 @@ class Settings(BaseSettings):
     top_k: int = 3
 
     # Generación: similitud coseno a partir de la cual una pregunta nueva se
-    # considera repetida de una guardada (app/generation/dedup.py). Punto de
-    # partida: calibrarlo mirando pares reales entre 0,85 y 0,95.
-    dedup_threshold: float = 0.9
+    # considera repetida de una guardada (app/generation/dedup.py).
+    # Calibrado a mano con 287 preguntas (caps. 1-3): entre 0,85 y 0,90, 8 de 9
+    # pares eran la misma pregunta (p. ej. recordar y comprender con la misma
+    # respuesta); entre 0,80 y 0,85, la mitad eran preguntas distintas.
+    # Falso positivo conocido: datos distintos con la misma redacción
+    # ("aumenta un 1.300%" vs "un 300%"): los embeddings distinguen mal las cifras.
+    dedup_threshold: float = 0.85
 
 
 settings = Settings()
