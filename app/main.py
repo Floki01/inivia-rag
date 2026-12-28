@@ -5,9 +5,11 @@ from app.core.database import engine
 from app.core.openai_client import get_openai_client
 from app.querying.pipeline import answer_question
 from app.querying.prompt import format_pages
+from app.quiz.router import router as quiz_router
 from app.schemas import ChatRequest, ChatResponse
 
 app = FastAPI(title="inivia-rag")
+app.include_router(quiz_router)
 
 
 @app.get("/health")
