@@ -15,6 +15,8 @@ Con PHOENIX_TRACING=true las llamadas quedan en Phoenix (proyecto "pipeline-gene
 import argparse
 import asyncio
 
+import openai
+
 from sqlalchemy import select
 
 from app.config import settings
@@ -29,10 +31,17 @@ from app.generation.pipeline import mostrar, procesar_chunk
 async def run(chunk_ids: list[int], niveles, n: int, umbral: float, save: bool) -> None:
     client = get_openai_client()
     guardadas = descartadas = 0
+    fallidos: list[int] = []
     with engine.connect() as conn:
         for chunk_id in chunk_ids:
             print(f"══ chunk {chunk_id} ══")
-            resultados = await procesar_chunk(client, conn, chunk_id, niveles, n, umbral)
+            try:
+                resultados = await procesar_chunk(client, conn, chunk_id, niveles, n, umbral)
+            except openai.APIError as e:  # red, límite de uso, etc.: se anota y se sigue
+                conn.rollback()  # lo de este chunk se descarta entero
+                fallidos.append(chunk_id)
+                print(f"  ERROR ({type(e).__name__}): se omite este chunk\n")
+                continue
             mostrar(resultados)
             guardadas += sum(r.question_id is not None for r in resultados)
             descartadas += sum(r.duplicada_de is not None for r in resultados)
@@ -42,6 +51,8 @@ async def run(chunk_ids: list[int], niveles, n: int, umbral: float, save: bool) 
             conn.rollback()
     modo = "guardadas" if save else "se guardarían (prueba: no se guardó nada)"
     print(f"{guardadas} {modo} · {descartadas} descartadas por repetidas")
+    if fallidos:
+        print(f"Chunks con error (vuelve a correrlos): {' '.join(map(str, fallidos))}")
 
 
 def main() -> None:
