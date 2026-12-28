@@ -6,6 +6,7 @@ pero al final deshace los cambios. Con --save las preguntas quedan en la base.
     uv run python -m app.generation 73                 # probar con el chunk 73
     uv run python -m app.generation 73 74 --save       # generar y guardar
     uv run python -m app.generation --all --save       # todos los chunks
+    uv run python -m app.generation --capitulo 4 5 --save   # solo los chunks de esos capítulos
     uv run python -m app.generation 73 --niveles aplicar --n 3 --umbral 0.85
 
 Con PHOENIX_TRACING=true las llamadas quedan en Phoenix (proyecto "pipeline-generation").
@@ -19,7 +20,7 @@ from sqlalchemy import select
 from app.config import settings
 from app.core.database import engine, init_db
 from app.core.openai_client import get_openai_client
-from app.core.schema import chunk
+from app.core.schema import chapter, chunk, page
 from app.core.tracing import setup_tracing
 from app.generation.generator import NIVELES
 from app.generation.pipeline import mostrar, procesar_chunk
@@ -47,6 +48,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.generation")
     parser.add_argument("chunk_ids", nargs="*", type=int, help="ids de chunk")
     parser.add_argument("--all", action="store_true", help="todos los chunks")
+    parser.add_argument("--capitulo", nargs="+", type=int, help="todos los chunks de estos capítulos")
     parser.add_argument("--niveles", nargs="+", choices=NIVELES, default=list(NIVELES))
     parser.add_argument("--n", type=int, default=2, help="máximo de preguntas por nivel y chunk")
     parser.add_argument("--umbral", type=float, default=settings.dedup_threshold)
@@ -55,11 +57,16 @@ def main() -> None:
 
     init_db()
     chunk_ids = args.chunk_ids
-    if args.all:
+    if args.all or args.capitulo:
+        query = select(chunk.c.id).order_by(chunk.c.id)
+        if args.capitulo:
+            query = (query.join(page, page.c.page_number == chunk.c.page_start)
+                     .join(chapter, chapter.c.id == page.c.chapter_id)
+                     .where(chapter.c.number.in_(args.capitulo)))
         with engine.connect() as conn:
-            chunk_ids = list(conn.execute(select(chunk.c.id).order_by(chunk.c.id)).scalars())
+            chunk_ids = list(conn.execute(query).scalars())
     if not chunk_ids:
-        parser.error("indica ids de chunk o --all")
+        parser.error("indica ids de chunk, --capitulo o --all (¿hay chunks de ese capítulo?)")
 
     provider = setup_tracing(project_name="pipeline-generation")
     try:
